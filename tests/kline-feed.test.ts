@@ -461,9 +461,16 @@ test("refreshRecentKlines: re-pulls a tail that stopped advancing", async () => 
 test("refreshRecentKlines: stays out of the way while a load is pending or failing", async () => {
   const sym = "R3";
   seedRecent(sym, [20, 19]);
-  useMarketStore.getState().setKlineStatus(sym, "1m", "error", "Bybit HTTP 403");
+  fetchResponder = () => ({ ok: false, status: 403, body: { error: "Bybit HTTP 403" } });
+  assert.equal(await loadHistoricalKlines(sym, "1m"), false);
+  assert.equal(status(sym, "1m"), "error");
+  const before = fetchCalls.filter((url) => url.includes(`symbol=${sym}`)).length;
   assert.equal(await refreshRecentKlines(sym, "1m"), false);
-  assert.equal(fetchCalls.length, 0, "the retry ladder owns this window");
+  assert.equal(
+    fetchCalls.filter((url) => url.includes(`symbol=${sym}`)).length,
+    before,
+    "the retry ladder owns this window",
+  );
 });
 
 test("refreshRecentKlines: rate-limits so repeated events cannot re-arm the ladder", async () => {

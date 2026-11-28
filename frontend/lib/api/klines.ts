@@ -16,7 +16,9 @@ import type { KlineData, Timeframe } from "@/lib/types";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE ||
-  (typeof window !== "undefined" ? `http://${window.location.hostname}:8080` : "http://localhost:8080");
+  (typeof window !== "undefined"
+    ? `${window.location.protocol === "https:" ? "https" : "http"}://${window.location.hostname}:8080`
+    : "http://localhost:8080");
 
 /** Bybit serves at most 1000 candles per page, and so does the gateway. */
 const HISTORICAL_LIMIT = 1000;

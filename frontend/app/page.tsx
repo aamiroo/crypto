@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { useMarketFeed } from "@/lib/ws/useMarketFeed";
 import { useMarketStore } from "@/lib/store/marketStore";
 import { useChartStore } from "@/lib/store/chartStore";
@@ -21,6 +21,10 @@ import { Toasts } from "@/components/ui/Toasts";
 import { ResizeHandle } from "@/components/ui/ResizeHandle";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons/ToolIcons";
 
+const subscribe = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
 export default function TerminalPage() {
   useMarketFeed();
   useAlertEngine();
@@ -33,11 +37,10 @@ export default function TerminalPage() {
   // Stores initialize from localStorage (symbol, timeframe, theme, ...) which
   // differs from the server-rendered markup. Rendering the terminal only after
   // mount avoids hydration mismatches (and the full client re-render / chart
-  // remount they cause) while showing a proper boot loading state. An external
-  // store answers "am I on the client" without a set-state effect that would
-  // repaint the tree a second time.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
+  // remount they cause) while showing a proper boot loading state.
+  // ponytail: external store answers "client?" without a set-state effect;
+  // upgrade when React exposes a first-class isomorphic mount flag.
+  const mounted = useSyncExternalStore(subscribe, getClientSnapshot, getServerSnapshot);
 
   if (!mounted) return <BootSplash />;
 

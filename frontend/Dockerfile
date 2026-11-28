@@ -1,5 +1,5 @@
 
-FROM node:26-alpine AS base
+FROM node:26.13.1-alpine AS base
 
 WORKDIR /app
 
@@ -13,6 +13,12 @@ RUN npm ci
 FROM base AS builder
 
 ENV NEXT_TELEMETRY_DISABLED=1
+
+# Baked into the client bundle. Empty means "derive from window.location".
+ARG NEXT_PUBLIC_API_BASE
+ARG NEXT_PUBLIC_GATEWAY_WS_URL
+ENV NEXT_PUBLIC_API_BASE=${NEXT_PUBLIC_API_BASE} \
+    NEXT_PUBLIC_GATEWAY_WS_URL=${NEXT_PUBLIC_GATEWAY_WS_URL}
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -32,7 +38,6 @@ WORKDIR /app
 RUN addgroup --system --gid 1001 nodejs \
     && adduser --system --uid 1001 nextjs
 
-COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 

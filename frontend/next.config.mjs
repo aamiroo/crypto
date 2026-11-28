@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
  *  for the monorepo's own devDeps sits above `frontend/` — so say it explicitly
  *  instead of relying on the inference. */
 const nextConfig = {
+  output: "standalone",
   turbopack: { root: join(dirname(fileURLToPath(import.meta.url)), "..") },
   allowedDevOrigins: ["192.168.100.69"],
 };

@@ -8,10 +8,11 @@ import { toast } from "@/lib/store/toastStore";
 import { loadHistoricalKlines, refreshRecentKlines } from "@/lib/api/klines";
 import type { SymbolsData } from "@/lib/types";
 
+const WS_SCHEME = typeof window !== "undefined" && window.location.protocol === "https:" ? "wss" : "ws";
 const GATEWAY_WS_URL =
   process.env.NEXT_PUBLIC_GATEWAY_WS_URL ||
   (typeof window !== "undefined"
-    ? `ws://${window.location.hostname}:8080/ws`
+    ? `${WS_SCHEME}://${window.location.hostname}:8080/ws`
     : "ws://localhost:8080/ws");
 
 /**

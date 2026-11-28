@@ -1,249 +1,189 @@
 # Crypto Market Terminal
 
-A real-time cryptocurrency market analysis terminal built with Node.js and Next.js. It collects live market data from Bybit, normalizes it, and distributes it to connected clients through WebSocket.
+Real-time cryptocurrency market analysis terminal. The Node.js backend collects Bybit spot data, normalizes it, and serves it to the Next.js frontend over HTTP and WebSocket.
 
-The application provides a desktop-style trading interface with interactive charts, technical indicators, drawing tools, market depth, trade history, watchlists, and price alerts.
+**Analysis only.** No order execution, balances, portfolios, or PnL. Long/Short Position drawings are chart annotations for risk/reward analysis.
 
-**This is an analysis-only terminal, not a trading platform.** It does not support order execution, account balances, portfolios, or PnL tracking. Long and Short Position tools are visual chart annotations used exclusively for risk/reward analysis.
+## Stack
+
+| Layer | Version | Purpose |
+| --- | --- | --- |
+| Node.js | 26.13.1 (`.nvmrc`) | Runtime for backend, frontend build and tests |
+| Next.js | 16.4.6 | React framework, standalone production output |
+| React / React DOM | 19.3.1 | UI |
+| TypeScript | 6.0.3 | Frontend type checking |
+| Tailwind CSS / PostCSS | 4.3.5 / 8.5.34 | Styling pipeline |
+| ESLint / eslint-config-next | 9.39.5 / 16.4.6 | Linting |
+| `ws` | 8.23.1 | Backend WebSocket gateway |
+| lightweight-charts | 5.3.0 | Chart rendering |
+| Zustand | 5.1.0 | Client state |
+
+TypeScript stays on 6.0.x and ESLint on 9.x: `typescript-eslint` (used by `eslint-config-next@16.4.6`) does not support TS 7 yet, and Next's ESLint plugins do not support ESLint 10 yet.
 
 ## Features
 
-### Real-Time Market Data
+### Market data
 
-- Live market data collection from Bybit WebSocket.
-- Centralized data distribution through an internal EventBus and WebSocket Gateway.
-- Automatic WebSocket reconnection and sequence recovery.
-- Batched ticker updates and grouped subscriptions.
-- REST API for retrieving historical candlestick data.
-- Connection state monitoring: LIVE, STALE, RECONNECTING, and CONNECTING.
+- Bybit spot WebSocket collector with automatic reconnection and sequence recovery.
+- In-process `EventBus` and WebSocket gateway; no external broker.
+- Live tickers, order book (50 levels from Bybit), recent trades and klines.
+- REST kline history with a disk mirror, gap detection and background crawl.
+- Connection states: LIVE, STALE, RECONNECTING, CONNECTING.
+- Live instrument discovery with tick/lot precision; offline fallback snapshot of 389 USDT pairs.
 
-### Charts & Technical Analysis
+### Charts and tools
 
-- Interactive candlestick charts with multiple timeframes.
-- Overlay indicators:
-  - SMA
-  - EMA
-  - Bollinger Bands
-- Oscillators:
-  - RSI (independent 0–100 scale)
-  - MACD
-- Independent oscillator scales.
-- Indicator management through the chart menu.
+- Candlestick chart with 9 timeframes and independent oscillator scales.
+- SMA, EMA, Bollinger Bands, RSI and MACD.
+- Crosshair, Horizontal Line, Vertical Line, Trendline, Ray, Fibonacci Retracement (7 levels), Measure, Long Position and Short Position.
+- SVG drawing overlays with select, drag, resize, lock, hide and delete; undo/redo.
+- Drawings persist in browser `localStorage`, per symbol.
 
-### Drawing Tools
+### Interface
 
-Nine chart interaction modes and drawing tools:
-
-- Crosshair
-- Horizontal Line
-- Vertical Line
-- Trendline
-- Ray
-- Fibonacci Retracement (7 levels)
-- Measure
-- Long Position
-- Short Position
-
-Drawing capabilities:
-
-- SVG-based drawing overlays.
-- Per-symbol drawing persistence using localStorage.
-- Select, drag, resize, lock, hide, and delete drawings.
-- Undo and Redo support.
-- Individual drawing selection and management.
-
-**Long/Short Position drawings** display Entry, Take Profit, Stop Loss, risk percentage, reward percentage, and Risk/Reward ratio. They do not execute trades or interact with exchange accounts.
-
-### Market Data & Precision
-
-- Automatic discovery of active USDT trading pairs from Bybit.
-- Currently supports approximately 389 active USDT pairs.
-- Live instrument metadata discovery.
-- Tick size and lot size precision derived from exchange instrument information.
-- Symbol-specific price formatting.
-- Consistent 24-hour ticker percentage change calculations.
-- Offline instrument snapshot as a fallback when network access is unavailable.
-
-### Market Interface
-
-- Real-time Watchlist with customizable favorites.
-- Default favorites: BTC, ETH, SOL, BNB, and XRP.
-- Searchable symbol selector.
-- Order Book visualization.
-- Recent Trades display.
-- Responsive three-column desktop layout.
-- Tab-based mobile layout.
-- Resizable and collapsible panels.
-- Automatic layout persistence.
-
-### Alerts & Notifications
-
-- Price alerts for above/below conditions.
-- Real-time ticker-based alert evaluation.
-- Toast notifications when alerts are triggered.
-- Connection and subscription event notifications.
-- Local alert persistence.
-
-### Performance & Optimization
-
-- Virtualized lists for large datasets.
-- Batched ticker updates.
-- Grouped WebSocket subscriptions.
-- Throttled indicator recalculation.
-- Client-side state management.
-- Sequence-aware market data synchronization.
+- Watchlist with favorites (defaults: BTC, ETH, SOL, BNB, XRP), searchable symbol selector.
+- Order book, recent trades, alerts with toast notifications.
+- Resizable/collapsible panels, persisted layout, desktop three-column and mobile tab layouts.
+- Keyboard shortcuts: `1`–`9` timeframes, `F` fullscreen, `R` reset view, `V/H/B/T/J/G/M/L/K` tools, `Ctrl/⌘+Z/Y` undo/redo, `Del` delete, `Esc` cancel, `?` shortcut help.
 
 ## Architecture
 
-The application uses a collector–gateway architecture to separate exchange connectivity from client communication.
-
 ```text
-                  Bybit WebSocket
-                         |
-                         v
-                  Market Collector
-                         |
-                         v
-                     EventBus
-                         |
-                         v
-                  WebSocket Gateway
-                    /          \
-                   /            \
-             REST API       WebSocket
-                 |               |
-                 v               v
-          Historical Data    Frontend Clients
-                                 |
-                                 v
-                         Market State Store
-                                 |
-                                 v
-                         Trading Interface
+Bybit WebSocket ──> Collector ──> EventBus ──> Gateway ──┬──> REST API ──> history
+                                                        └──> WebSocket ──> frontend stores ──> UI
 ```
 
-**Core components:**
-
-- **Collector:** Maintains exchange connections, receives market updates, and handles demand-driven synchronization.
-- **EventBus:** Provides internal event distribution between backend components.
-- **Gateway:** Manages client connections, subscriptions, message broadcasting, and historical candle requests.
-- **Sequencer:** Maintains message ordering independently for each channel, symbol, and interval.
-- **Frontend:** Processes real-time updates and maintains the application state for charts and market components.
+- `backend/src/collector/` — exchange connectivity and normalization.
+- `backend/src/gateway/` — client hub, sequencer, kline store and HTTP/WS server.
+- `backend/src/instruments.js`, `backend/src/symbols.js` — instrument registry and offline snapshot.
+- `frontend/app/` — Next.js App Router entry point.
+- `frontend/components/` — UI panels, chart toolbar and drawing layer.
+- `frontend/lib/store/`, `frontend/lib/ws/`, `frontend/lib/api/` — state, socket client and REST client.
+- `tests/` — Node test suite (`npm test`); `e2e/` — Playwright specs; `docs/PROTOCOL.md` — wire protocol.
 
 ## Requirements
 
-- Node.js 22 or newer.
+- Node.js 26 (26.13.1 pinned in `.nvmrc`; all `package.json` engines require `>=26.0.0 <27`).
 - npm.
-- Internet connection for live Bybit market data.
-
-No Docker, NATS, Go, or external message broker is required.
+- Internet access for live Bybit data; an offline instrument snapshot is used when discovery fails.
+- Docker and Docker Compose only for the container workflow.
 
 ## Installation
 
-Clone the repository and install all dependencies:
-
 ```bash
-npm run install:all
+nvm use                  # or install Node 26.13.1 another way
+npm run install:all       # npm install in backend/ and frontend/
 ```
 
-## Running the Application
+For locked installs, run `npm ci` in the root, `backend/` and `frontend/`.
 
-Start the backend and frontend simultaneously:
+## Development
 
 ```bash
-npm run dev
+npm run dev               # backend on :8080 + frontend on :3000
 ```
 
-Or run them separately:
-
-**Backend** — Port 8080:
+Run separately:
 
 ```bash
 npm run dev:backend
-```
-
-**Frontend** — Port 3000:
-
-```bash
 npm run dev:frontend
 ```
 
-## Development & Testing
-
-### Run Tests
-
-Execute the complete test suite from the project root:
+## Production (without Docker)
 
 ```bash
-npm test
+npm run build             # frontend standalone build
+npm run start             # backend on :8080 + frontend on :3000
 ```
 
-The test suite covers backend functionality, WebSocket protocol, gateway REST endpoints, WebSocket client behavior, state management, formatting, alerts, watchlists, layouts, and drawing tools.
+Or start each process with `npm run start:backend` and `npm run start:frontend`. The frontend build output is `frontend/.next/standalone`.
 
-### Lint & Type Checking
+## Docker
 
 ```bash
-cd frontend
-npm run lint
-npx tsc --noEmit
+docker compose up --build
+docker compose down
 ```
 
-### Refresh Offline Instrument Snapshot
+Services:
 
-The live instrument cache is maintained automatically. To regenerate the offline snapshot manually:
+- `backend` — `node:26.13.1-alpine`, port 8080, kline mirror in the `backend-data` volume.
+- `frontend` — `node:26.13.1-alpine`, standalone build, port 3000.
+
+Client endpoints default to the browser's own host: `http(s)://<page-host>:8080` for REST and `ws(s)://<page-host>:8080/ws` for WebSocket, so remote clients work without hardcoded `localhost`. `https:` pages use `https`/`wss`.
+
+`NEXT_PUBLIC_*` values are baked into the client bundle at **build time**. For a different gateway origin (for example, behind TLS on another port), set them before building:
+
+```bash
+NEXT_PUBLIC_API_BASE=https://api.example.com \
+NEXT_PUBLIC_GATEWAY_WS_URL=wss://api.example.com/ws \
+docker compose up --build
+```
+
+Compose forwards them as build args. See `frontend/.env.local.example` for local development overrides.
+
+## Environment variables
+
+Backend (`backend/src/index.js`, `backend/src/gateway/server.js`):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `8080` | Gateway HTTP/WS port |
+| `QUOTE` | `USDT` | Quote asset for instrument discovery |
+| `SYMBOLS` | unset | Comma-separated symbol allowlist |
+| `BYBIT_REST` | `https://api.bybit.com` | Bybit REST base URL |
+| `KLINE_DIR` | `backend/data/klines` | Kline mirror directory |
+| `INSTRUMENTS_CACHE` | `backend/data/instruments.json` | Instrument cache file |
+| `TICKER_SEED_MS` | `20000` | REST ticker seed interval |
+| `KLINE_REFRESH_MS` | `20000` | Recent-window refresh interval |
+
+Frontend (build time):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_BASE` | derived from page origin | Base URL for `/api/klines` |
+| `NEXT_PUBLIC_GATEWAY_WS_URL` | derived from page origin | WebSocket URL for `/ws` |
+
+## HTTP and WebSocket API
+
+Backend on port 8080, CORS enabled:
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /healthz` | `{ ok, venue, instruments, source }` |
+| `GET /api/symbols` | `{ data: { venue, instruments } }` |
+| `GET /api/klines?symbol=BTCUSDT&interval=1m&limit=1000&endTime=` | Kline history; `symbol` required, `limit` 1–1000, `endTime` optional epoch ms |
+| `WS /ws` | JSON envelope protocol; see `docs/PROTOCOL.md` |
+
+Clients send `subscribe`, `unsubscribe`, `select_symbol` and `ping`. Server frames include `symbols`, `orderbook_snapshot`, `orderbook_delta`, `trade`, `kline`, `ticker`, `pong` and `error`.
+
+## Tests and checks
+
+```bash
+npm test               # backend, protocol, stores, indicators, drawings, kline feed (206 tests)
+npm run typecheck      # tsc --noEmit in frontend/
+npm run lint           # eslint . in frontend/
+npm run build          # next build
+```
+
+Playwright specs live in `e2e/`. Start both apps (`npm run dev`) before running `npx playwright test`.
+
+Refresh the offline instrument snapshot:
 
 ```bash
 node backend/scripts/refresh-instruments.mjs
 ```
 
-## Keyboard Shortcuts
+## Limitations
 
-| Key | Action |
-|---|---|
-| `1`–`9` | Switch chart timeframe |
-| `F` | Toggle chart fullscreen |
-| `R` | Reset chart view / jump to latest candle |
-| `V` | Crosshair tool |
-| `H` | Horizontal Line |
-| `B` | Vertical Line |
-| `T` | Trendline |
-| `J` | Ray |
-| `G` | Fibonacci |
-| `M` | Measure |
-| `L` | Long Position |
-| `K` | Short Position |
-| `Ctrl/⌘ + Z` | Undo drawing |
-| `Ctrl/⌘ + Y` | Redo drawing |
-| `Del` | Delete selected drawing |
-| `Esc` | Cancel active tool / close dialog |
-| `?` | Open keyboard shortcuts reference |
-
-## Current Limitations
-
-- **No trade execution:** The application is strictly for market analysis. It does not place orders, manage balances, or calculate portfolio PnL.
-- **Local drawings:** Chart drawings are stored in browser localStorage and are not synchronized across devices.
-- **Limited indicators:** Only SMA, EMA, Bollinger Bands, RSI, and MACD are currently available.
-- **Local alerts:** Alert evaluation runs in the browser while the application tab is open. Alerts are not processed by a persistent backend service.
-- **Single exchange:** Bybit is the only active exchange integration in this phase. The Binance collector is preliminary and not enabled.
-- **Spot price limitations:** Bybit Spot markPrice and indexPrice are not available or published in Phase 1.
-
-## Roadmap
-
-### Phase 2 — Multi-Exchange Integration
-
-- Enable the Binance market data collector.
-- Normalize and merge market data across exchanges.
-- Extend market depth aggregation.
-
-### Future Development
-
-- Server-side alert evaluation and persistence.
-- Strategy development and historical backtesting.
-- Analysis journal.
-- Server-side persistence for watchlists, layouts, and drawings.
-- Cross-device synchronization.
+- No trade execution, account state, balances or portfolio PnL.
+- Drawings, alerts, watchlist and layout are stored only in browser `localStorage`; no cross-device sync.
+- Only SMA, EMA, Bollinger Bands, RSI and MACD are implemented.
+- Alerts evaluate in the browser while the tab is open; no persistent backend alert service.
+- Bybit is the only active exchange. `backend/src/collector/binance.js` is preliminary and not enabled.
+- Bybit spot mark/index prices are not published in this phase.
 
 ## License
 
-This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**.
-See the [LICENSE](LICENSE) file for the complete license text.
+GNU General Public License v3.0. See [LICENSE](LICENSE).

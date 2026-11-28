@@ -22,7 +22,7 @@ function fromFrontendTs(context) {
   return p.startsWith(FRONTEND_ROOT) && /\.tsx?$/.test(p);
 }
 
-export async function resolve(specifier, context, nextResolve) {
+export function resolve(specifier, context, nextResolve) {
   if (specifier.startsWith("@/")) {
     const url = resolveFile(path.join(FRONTEND_ROOT, specifier.slice(2)));
     if (url) return { url, shortCircuit: true };
