@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useEffect, useRef } from "react";
 import { useUiStore } from "@/lib/store/uiStore";
 import { SHORTCUTS } from "@/lib/hooks/useKeyboardShortcuts";
 import { CloseIcon } from "@/components/icons/ToolIcons";
@@ -7,10 +8,63 @@ import { CloseIcon } from "@/components/icons/ToolIcons";
 export function ShortcutsModal() {
   const open = useUiStore((s) => s.shortcutsOpen);
   const setOpen = useUiStore((s) => s.setShortcutsOpen);
+
+  // Always call hooks first – the early return is after them
+  const modalRef = useRef<HTMLDivElement>(null);
+  const focusableRef = useRef<HTMLElement[]>([]);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+
+  // Keyboard handlers – close on Escape, block Delete/Backspace behind modal
+  const handleKey = useCallback((e: KeyboardEvent) => {
+    if (e.key === "Escape") { setOpen(false); e.preventDefault(); }
+    if ((e.key === "Delete" || e.key === "Backspace") && modalRef.current) {
+      e.stopPropagation();
+    }
+  }, [setOpen, modalRef]);
+
+  // Click outside modal closes it
+  const handleDown = useCallback((e: MouseEvent) => {
+    const t = e.target as Node;
+    if (modalRef.current?.contains(t)) return;
+    setOpen(false);
+  }, [setOpen, modalRef]);
+
+  // Set initial focus to first focusable element inside the modal panel
+  function setInitialFocus() {
+    if (!modalRef.current) return;
+    const els = Array.from<HTMLElement>(modalRef.current.querySelectorAll(
+      'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    ));
+    focusableRef.current = els;
+    if (els.length > 0) els[0]!.focus();
+  }
+
+  // Open / close focus management
+  useEffect(() => {
+    if (!open) {
+      if (previouslyFocusedRef.current) {
+        previouslyFocusedRef.current.focus();
+        previouslyFocusedRef.current = null;
+      }
+      document.removeEventListener("keydown", handleKey);
+      document.removeEventListener("mousedown", handleDown);
+      return;
+    }
+    previouslyFocusedRef.current = document.activeElement as HTMLElement;
+    setInitialFocus();
+    document.addEventListener("keydown", handleKey);
+    document.addEventListener("mousedown", handleDown);
+    return () => {
+      document.removeEventListener("keydown", handleKey);
+      document.removeEventListener("mousedown", handleDown);
+    };
+  }, [open, handleKey, handleDown]);
+
   if (!open) return null;
 
   return (
     <div
+      ref={modalRef}
       className="fixed inset-0 z-[150] flex items-center justify-center p-4"
       style={{ background: "rgba(0,0,0,0.5)" }}
       onClick={() => setOpen(false)}

@@ -36,6 +36,10 @@ export function AlertsPanel() {
 
   const triggeredCount = alerts.filter((a) => a.triggeredAt).length;
 
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") { setOpen(false); e.preventDefault(); }
+  };
+
   return (
     <div
       className="fixed inset-0 z-[150] flex items-start justify-end p-3 sm:items-center sm:justify-center"
@@ -44,6 +48,7 @@ export function AlertsPanel() {
       role="dialog"
       aria-modal="true"
       aria-label="Price alerts"
+      onKeyDown={onKeyDown}
     >
       <div
         className="w-full max-w-sm rounded-xl border p-4"
@@ -61,7 +66,11 @@ export function AlertsPanel() {
             {last > 0 && <> · now <span className="tabular-nums" style={{ color: "var(--text-secondary)" }}>{fmtPrice(last, symbol)}</span></>}
           </div>
           <div className="flex items-center gap-1.5">
+            <label className="sr-only" style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0 }}>
+              Alert condition
+            </label>
             <select
+              aria-label="Alert condition"
               value={condition}
               onChange={(e) => setCondition(e.target.value as AlertCondition)}
               className="h-7 rounded px-1.5 text-[11px] outline-none"

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { WATCHLIST_MIN, WATCHLIST_MAX, RAIL_MIN, RAIL_MAX } from "@/lib/store/layoutStore";
 
 interface ResizeHandleProps {
   orientation: "vertical" | "horizontal";
@@ -50,11 +51,32 @@ export function ResizeHandle({ orientation, getSize, onResize, ariaLabel, invert
   }, []);
 
   const cls = orientation === "vertical" ? "resize-handle w-1 flex-shrink-0 cursor-col-resize" : "resize-handle h-1 flex-shrink-0 cursor-row-resize";
+  const [active, setActive] = useState(false);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        const step = orientation === "vertical" ? 1 : 10;
+        let delta = e.key === "ArrowRight" ? step : -step;
+        if (invert) delta = -delta;
+        onResize(getSize() + delta);
+        setActive(true);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [orientation, onResize, getSize, invert]);
+
   return (
     <div
       role="separator"
       aria-orientation={orientation}
       aria-label={ariaLabel}
+      aria-valuenow={getSize()}
+      aria-valuemin={orientation === "vertical" ? WATCHLIST_MIN : RAIL_MIN}
+      aria-valuemax={orientation === "vertical" ? WATCHLIST_MAX : RAIL_MAX}
+      tabIndex={0}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={end}

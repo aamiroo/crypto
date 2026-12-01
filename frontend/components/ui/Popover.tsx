@@ -12,6 +12,7 @@ interface PopoverProps {
   className?: string;
   title?: string;
   children: (close: () => void) => ReactNode;
+  onKeyDown?: (e: React.KeyboardEvent) => void;
 }
 
 /**
