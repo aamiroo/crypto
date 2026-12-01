@@ -1118,11 +1118,10 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       // past the top/bottom of the chart instead of snapping.
       const visible = chart.priceScale("right").getVisibleRange();
       if (!visible) return null;
-      const minPrice = series.priceToCoordinate(visible.from);
-      const maxPrice = series.priceToCoordinate(visible.to);
-      if (minPrice == null || maxPrice == null || minPrice === maxPrice) return null;
-      const frac = (y - minPrice) / (maxPrice - minPrice);
-      price = (minPrice + frac * (maxPrice - minPrice)) as BarPrice;
+      const fromY = series.priceToCoordinate(visible.from);
+      const toY = series.priceToCoordinate(visible.to);
+      if (fromY == null || toY == null || fromY === toY) return null;
+      price = (visible.from + ((y - fromY) * (visible.to - visible.from)) / (toY - fromY)) as BarPrice;
     }
     return { time: Math.round(time), price: Number(price) };
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useEffect } from "react";
 import { useChartStore } from "@/lib/store/chartStore";
 import { Popover } from "@/components/ui/Popover";
 import { RESET_VIEW_EVENT } from "@/lib/hooks/useKeyboardShortcuts";
@@ -10,12 +11,25 @@ export function ChartSettingsMenu() {
   const settings = useChartStore((s) => s.settings);
   const update = useChartStore((s) => s.updateSettings);
 
-  const Toggle = ({ label, k }: { label: string; k: keyof ChartSettings }) => (
-    <label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 text-[11px]" style={{ color: "var(--text-secondary)" }}>
-      {label}
-      <input type="checkbox" checked={Boolean(settings[k])} onChange={(e) => update({ [k]: e.target.checked } as Partial<ChartSettings>)} />
-    </label>
-  );
+  const Toggle = ({ label, k }: { label: string; k: keyof ChartSettings }) => {
+    const [internalChecked, setInternalChecked] = useState<boolean>(Boolean(settings[k]));
+    useEffect(() => {
+      setInternalChecked(Boolean(settings[k]));
+    }, [settings[k]]);
+    return (
+      <label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 text-[11px]" style={{ color: "var(--text-secondary)" }}>
+        {label}
+        <input
+          type="checkbox"
+          checked={internalChecked}
+          onChange={(e) => {
+            update({ [k]: e.target.checked } as Partial<ChartSettings>);
+            setInternalChecked(e.target.checked);
+          }}
+        />
+      </label>
+    );
+  };
 
   return (
     <Popover label={<GearIcon size={14} />} tooltip="Chart settings" align="right" width={220}>

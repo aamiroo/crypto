@@ -90,7 +90,7 @@ export function IndicatorMenu() {
                     value={ind.period}
                     onChange={(e) => {
                       const p = parseInt(e.target.value, 10);
-                      if (Number.isFinite(p) && p >= 2) updateIndicator(ind.id, { period: p });
+                      if (Number.isFinite(p) && p >= 2 && p <= 400) updateIndicator(ind.id, { period: p });
                     }}
                     className="h-5 w-12 rounded px-1 text-[10px] tabular-nums outline-none"
                     style={{ background: "var(--bg-primary)", color: "var(--text-primary)", border: "1px solid var(--border)" }}

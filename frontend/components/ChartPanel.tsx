@@ -533,16 +533,27 @@ export function ChartPanel({ symbol }: { symbol: string }) {
         if (ind.type === "sma" || ind.type === "ema") {
           const vals = ind.type === "ema" ? ema(closes, ind.period) : sma(closes, ind.period);
           series = reused ?? [addLine(pane, vals, ind.color || palette.accent, scaleId)];
-          if (reused) (reused[0] as ISeriesApi<"Line">).setData(toIndicatorBars(bars, vals));
+          if (reused) {
+          (reused[0] as ISeriesApi<"Line">).setData(toIndicatorBars(bars, vals));
+          (reused[0] as ISeriesApi<"Line">).applyOptions({ color: ind.color || palette.accent });
+        }
         } else if (ind.type === "bb") {
           const { upper, middle, lower } = bollinger(closes, ind.period || 20, 2);
           const source = [upper, middle, lower];
           series = reused ?? source.map((vals, idx) => addLine(pane, vals, idx === 1 ? withAlpha(palette.accent, 0.5) : palette.accent, scaleId));
-          if (reused) reused.forEach((s, idx) => (s as ISeriesApi<"Line">).setData(toIndicatorBars(bars, source[idx]!)));
+          if (reused) {
+            reused.forEach((s, idx) => {
+              (s as ISeriesApi<"Line">).setData(toIndicatorBars(bars, source[idx]!));
+              (s as ISeriesApi<"Line">).applyOptions({ color: idx === 1 ? withAlpha(palette.accent, 0.5) : palette.accent });
+            });
+          }
         } else if (ind.type === "rsi") {
           const vals = rsi(closes, ind.period || 14);
           series = reused ?? [addLine(pane, vals, ind.color || "#8b5cf6", scaleId, { min: 0, max: 100 })];
-          if (reused) (reused[0] as ISeriesApi<"Line">).setData(toIndicatorBars(bars, vals));
+          if (reused) {
+            (reused[0] as ISeriesApi<"Line">).setData(toIndicatorBars(bars, vals));
+            (reused[0] as ISeriesApi<"Line">).applyOptions({ color: ind.color || "#8b5cf6" });
+          }
         } else if (ind.type === "macd") {
           const { macdLine, signalLine, histogram } = macd(closes);
           const histColor = (v: number) => (v >= 0 ? palette.volumeUp : palette.volumeDown);
@@ -556,6 +567,9 @@ export function ChartPanel({ symbol }: { symbol: string }) {
             (reused[2] as ISeriesApi<"Histogram">).setData(
               toIndicatorBars(bars, histogram).map((b) => ("value" in b ? { ...b, color: histColor(b.value) } : b)),
             );
+            (reused[0] as ISeriesApi<"Line">).applyOptions({ color: "#2196f3" });
+            (reused[1] as ISeriesApi<"Line">).applyOptions({ color: "#ff9800" });
+            (reused[2] as ISeriesApi<"Histogram">).applyOptions({ color: undefined });
             series = reused;
           } else {
             continue;
@@ -794,7 +808,9 @@ function CornerNote({ children, muted }: { children: React.ReactNode; muted?: bo
 function CenterState({ children }: { children: React.ReactNode }) {
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" style={{ background: "color-mix(in srgb, var(--chart-bg) 72%, transparent)" }}>
-      {children}
+      <div className="pointer-events-auto flex items-center justify-center h-full w-full">
+        {children}
+      </div>
     </div>
   );
 }
