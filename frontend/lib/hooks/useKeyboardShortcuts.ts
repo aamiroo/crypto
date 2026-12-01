@@ -74,10 +74,6 @@ export function useKeyboardShortcuts() {
 
       const k = e.key.toLowerCase();
       if (k === "f" && !e.ctrlKey && !e.metaKey) { chart.setFullscreen(!chart.fullscreen); return; }
-      if (k === "r" && !e.ctrlKey && !e.metaKey) {
-        window.dispatchEvent(new Event(RESET_VIEW_EVENT));
-        return;
-      }
       const tool = TOOL_KEYS[k];
       if (tool && !e.ctrlKey && !e.metaKey) {
         // Same key again = flip "keep armed", matching a second click on the rail.
