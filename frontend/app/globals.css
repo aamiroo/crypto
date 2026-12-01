@@ -23,7 +23,7 @@ html, body { height: 100%; overflow: hidden; }
   --border-focus: #4c8dff;
   --text-primary: #ecedef;
   --text-secondary: #a6adb8;
-  --text-muted: #6b7280;
+  --text-muted: #9ca3a9;
   --chart-grid: #171b21;
   --chart-bg: #0b0e11;
   --chart-text: #7c828d;
@@ -58,7 +58,7 @@ html, body { height: 100%; overflow: hidden; }
   --border-focus: #2563eb;
   --text-primary: #16181d;
   --text-secondary: #4b5563;
-  --text-muted: #8b93a1;
+  --text-muted: #6b7280;
   --chart-grid: #eaeef2;
   --chart-bg: #ffffff;
   --chart-text: #6b7280;

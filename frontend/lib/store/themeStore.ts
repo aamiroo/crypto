@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { ThemeName } from "@/lib/types";
+import { invalidateChartPalette } from "@/lib/chart/theme";
 
 interface ThemeState {
   theme: ThemeName;
@@ -38,7 +39,8 @@ export const useThemeStore = create<ThemeState>((set) => ({
   toggle: () => set((s) => {
     const next = s.theme === "dark" ? "light" : "dark";
     applyTheme(next);
+    invalidateChartPalette();
     return { theme: next };
   }),
-  setTheme: (theme) => { applyTheme(theme); set({ theme }); },
+  setTheme: (theme) => { applyTheme(theme); invalidateChartPalette(); set({ theme }); },
 }));
