@@ -51,13 +51,13 @@ export function Watchlist({ onCollapse }: { onCollapse?: () => void }) {
       : symbols;
     const q = query.trim().toUpperCase();
     let list = q ? universe.filter((s) => s.includes(q)) : universe;
-    if (sort !== "sym" && sortTickers) {
+    if (sortTickers && sort !== "sym") {
       list = [...list].sort((a, b) => {
         const ta = sortTickers[a], tb = sortTickers[b];
         if (!ta || !tb) return Number(!!tb) - Number(!!ta);
-        if (sort === "price") return parseFloat(tb.lastPrice) - parseFloat(ta.lastPrice);
-        if (sort === "change") return parseFloat(tb.change24h) - parseFloat(ta.change24h);
-        return parseFloat(tb.volume24h) - parseFloat(ta.volume24h);
+        if (sort === "price") return asc ? parseFloat(ta.lastPrice) - parseFloat(tb.lastPrice) : parseFloat(tb.lastPrice) - parseFloat(ta.lastPrice);
+        if (sort === "change") return asc ? parseFloat(ta.change24h) - parseFloat(tb.change24h) : parseFloat(tb.change24h) - parseFloat(ta.change24h);
+        return asc ? parseFloat(ta.volume24h) - parseFloat(tb.volume24h) : parseFloat(tb.volume24h) - parseFloat(ta.volume24h);
       });
     } else if (sort === "sym" && !asc) {
       list = [...list].reverse();
