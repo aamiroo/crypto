@@ -3,7 +3,7 @@ import { getPriceDecimals, getQtyDecimals } from "./symbol";
 /** Format price with proper decimals. */
 export function fmtPrice(price: string | number, symbol?: string): string {
   const n = typeof price === "string" ? parseFloat(price) : price;
-  if (isNaN(n)) return "—";
+  if (!Number.isFinite(n)) return "—";
   const d = getPriceDecimals(symbol);
   return n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 }
@@ -11,7 +11,7 @@ export function fmtPrice(price: string | number, symbol?: string): string {
 /** Format quantity */
 export function fmtQty(qty: string | number, symbol?: string): string {
   const n = typeof qty === "string" ? parseFloat(qty) : qty;
-  if (isNaN(n)) return "—";
+  if (!Number.isFinite(n)) return "—";
   const d = getQtyDecimals(symbol);
   return n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 }
