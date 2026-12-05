@@ -20,7 +20,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BASE = Math.floor(1_700_000_000_000 / MIN) * MIN;
 
 function instruments() {
-  const inst = new Instruments({ logger: silentLogger, quote: "USDT" });
+  const inst = new Instruments({ logger: silentLogger, quote: "USDT", cacheFile: join(tmpdir(), `ct-inst-${process.pid}-${++storeSeq}-upstream.json`) });
   inst.replace([
     { symbol: "BTCUSDT", baseCoin: "BTC", priceDecimals: 1, qtyDecimals: 6 },
     { symbol: "ETHUSDT", baseCoin: "ETH", priceDecimals: 1, qtyDecimals: 6 },

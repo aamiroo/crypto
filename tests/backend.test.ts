@@ -2,6 +2,8 @@
 // ticker normalisation and the gateway's REST/WebSocket validation rules.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { Instruments, decimalsOf, normalizeInstruments } from "../backend/src/instruments.js";
 import { fallbackInstruments, fallbackSymbols } from "../backend/src/symbols.js";
 import { Hub } from "../backend/src/gateway/hub.js";
@@ -10,6 +12,8 @@ import { normalizeTicker } from "../backend/src/collector/tickers.js";
 import { createGateway } from "../backend/src/gateway/server.js";
 
 const silentLogger = { info() {}, warn() {}, error() {} };
+let instSeq = 0;
+const tmpCache = (tag: string) => join(tmpdir(), `ct-inst-${process.pid}-${++instSeq}-${tag}.json`);
 
 /** Collects everything a fake client is sent so protocol behaviour is assertable. */
 function fakeClient() {
@@ -48,7 +52,7 @@ test("instruments: only active USDT pairs with usable precision survive normalis
 });
 
 test("instruments: registry lookup is case-insensitive and restrict() defaults unknown pairs", () => {
-  const inst = new Instruments({ logger: silentLogger, quote: "USDT" });
+  const inst = new Instruments({ logger: silentLogger, quote: "USDT", cacheFile: tmpCache("inst") });
   inst.replace([{ symbol: "BTCUSDT", baseCoin: "BTC", priceDecimals: 1, qtyDecimals: 6 }], "test");
   assert.equal(inst.has("btcusdt"), true);
   assert.equal(inst.get("BTCUSDT").priceDecimals, 1);
@@ -87,7 +91,7 @@ const venueList = (symbols: string[]) => ({
 test("instruments: a stale registry resolves an unlisted pair instead of refusing it", async () => {
   // A pair listed after the cached snapshot was written is not a bad client, and
   // `/api/klines` must not 404 on the strength of an hours-old file.
-  const inst = new Instruments({ logger: silentLogger, quote: "USDT" });
+  const inst = new Instruments({ logger: silentLogger, quote: "USDT", cacheFile: tmpCache("inst") });
   inst.replace([{ symbol: "BTCUSDT", baseCoin: "BTC", priceDecimals: 1, qtyDecimals: 6 }], "cache");
   assert.equal(inst.usable("NEWUSDT"), false, "a ready registry does not wave unknown pairs through");
   const asked: string[] = [];
@@ -108,7 +112,7 @@ test("instruments: a stale registry resolves an unlisted pair instead of refusin
 test("instruments: a registry that is still hydrating refuses nothing", async () => {
   // Boot ordering: the port is open before the list is, and "not yet looked" is
   // no authority to reject a well-formed symbol.
-  const inst = new Instruments({ logger: silentLogger, quote: "USDT" });
+  const inst = new Instruments({ logger: silentLogger, quote: "USDT", cacheFile: tmpCache("inst") });
   inst.replace([{ symbol: "BTCUSDT", baseCoin: "BTC", priceDecimals: 1, qtyDecimals: 6 }], "cache");
   inst.ready = false;
   assert.equal(inst.usable("ETHUSDT"), true, "mid-hydration: serve it and let the fetch fill in");
@@ -118,7 +122,7 @@ test("instruments: a registry that is still hydrating refuses nothing", async ()
 
   // A registry that never came from the venue (a test fixture, an operator
   // override) has no wider list to discover into, so `resolve` must not go out.
-  const fixture = new Instruments({ logger: silentLogger, quote: "USDT" });
+  const fixture = new Instruments({ logger: silentLogger, quote: "USDT", cacheFile: tmpCache("inst") });
   fixture.replace([{ symbol: "BTCUSDT", baseCoin: "BTC", priceDecimals: 1, qtyDecimals: 6 }], "test");
   let sent = 0;
   const out = await withVenue(() => { sent += 1; return venueList(["SOMETHINGUSDT"]); }, () => fixture.resolve("SOMETHINGUSDT"));
@@ -271,7 +275,7 @@ test("bus: subject naming follows the NATS-compatible market shape", () => {
 /* ── gateway: REST + WebSocket protocol ──────────────────────────────── */
 
 function testInstruments() {
-  const inst = new Instruments({ logger: silentLogger, quote: "USDT" });
+  const inst = new Instruments({ logger: silentLogger, quote: "USDT", cacheFile: tmpCache("inst") });
   inst.replace([
     { symbol: "BTCUSDT", baseCoin: "BTC", priceDecimals: 1, qtyDecimals: 6 },
     { symbol: "ETHUSDT", baseCoin: "ETH", priceDecimals: 2, qtyDecimals: 5 },
