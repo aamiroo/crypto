@@ -91,16 +91,6 @@ export function DrawingController({ chartRef, primitiveRef, hostRef, symbol, epo
     const unsubscribe = useChartStore.subscribe((s, prev) => {
       // The menu belongs to the cursor tool; arming anything else retires it.
       if (s.activeTool !== prev.activeTool) setMenu(null);
-      // Check if drawings for the current symbol have changed
-      const currentDrawings = s.drawingsBySymbol[symbol] ?? [];
-      const prevDrawings = prev.drawingsBySymbol[symbol] ?? [];
-      const drawingsChanged =
-        currentDrawings.length !== prevDrawings.length ||
-        // Check if any drawing's id or type changed at the same index
-        currentDrawings.some((d, i) => {
-          const prevD = prevDrawings[i];
-          return d.id !== prevD?.id || d.type !== prevD?.type;
-        });
       // Always invalidate the primitive when drawings change to ensure
       // the drawing layer re-renders. Removed the early return that was
       // preventing invalidation when selectedId and settings hadn't changed.
@@ -333,7 +323,6 @@ export function DrawingController({ chartRef, primitiveRef, hostRef, symbol, epo
       if (Math.abs(e.clientX - press.x) > DRAG_SLOP || Math.abs(e.clientY - press.y) > DRAG_SLOP) return;
       const st = useChartStore.getState();
       if (st.activeTool === "crosshair" && st.selectedId) {
-        const d = selectDrawings(st, symbol).find((x) => x.id === st.selectedId);
         if (!hit) st.selectDrawing(null);
       }
     };
@@ -436,7 +425,7 @@ export function DrawingController({ chartRef, primitiveRef, hostRef, symbol, epo
       ghostRef.current = null;
       pendingRef.current = [];
     };
-  }, [chartRef, primitiveRef, hostRef, symbol, epoch, hoverIdRef, ghostRef, pendingRef]);
+  }, [chartRef, primitiveRef, hostRef, symbol, epoch, hoverIdRef, ghostRef, pendingRef, seriesRef]);
 
   return menu && menu.symbol === symbol ? (
     <ContextMenu id={menu.id} symbol={symbol} at={menu} onClose={closeMenu} />
