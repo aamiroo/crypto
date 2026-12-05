@@ -13,3 +13,7 @@ build/
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+
+# TypeScript incremental build info
+frontend/tsconfig.tsbuildinfo
+
