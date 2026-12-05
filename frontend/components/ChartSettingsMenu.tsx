@@ -12,10 +12,11 @@ export function ChartSettingsMenu() {
   const update = useChartStore((s) => s.updateSettings);
 
   const Toggle = ({ label, k }: { label: string; k: keyof ChartSettings }) => {
-    const [internalChecked, setInternalChecked] = useState<boolean>(Boolean(settings[k]));
+    const settingValue = Boolean(settings[k]);
+    const [internalChecked, setInternalChecked] = useState<boolean>(settingValue);
     useEffect(() => {
-      setInternalChecked(Boolean(settings[k]));
-    }, [settings[k]]);
+      setInternalChecked(settingValue);
+    }, [settingValue]);
     return (
       <label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 text-[11px]" style={{ color: "var(--text-secondary)" }}>
         {label}
