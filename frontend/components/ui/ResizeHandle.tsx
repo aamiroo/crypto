@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { WATCHLIST_MIN, WATCHLIST_MAX, RAIL_MIN, RAIL_MAX } from "@/lib/store/layoutStore";
 
 interface ResizeHandleProps {
@@ -51,7 +51,6 @@ export function ResizeHandle({ orientation, getSize, onResize, ariaLabel, invert
   }, []);
 
   const cls = orientation === "vertical" ? "resize-handle w-1 flex-shrink-0 cursor-col-resize" : "resize-handle h-1 flex-shrink-0 cursor-row-resize";
-  const [active, setActive] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -61,7 +60,6 @@ export function ResizeHandle({ orientation, getSize, onResize, ariaLabel, invert
         let delta = e.key === "ArrowRight" ? step : -step;
         if (invert) delta = -delta;
         onResize(getSize() + delta);
-        setActive(true);
       }
     };
     document.addEventListener("keydown", handleKeyDown);
