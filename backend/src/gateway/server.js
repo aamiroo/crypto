@@ -57,7 +57,7 @@ function parsePositiveIntEnv(name, def, min = 1, max = Number.MAX_SAFE_INTEGER) 
   if (!Number.isFinite(n) || n < min || n > max) return def;
   return n;
 }
-const WS_ALLOWED_ORIGINS = (process.env.WS_ALLOWED_ORIGINS || "http://localhost:3000,http://127.0.0.1:3000")
+const WS_ALLOWED_ORIGINS = (process.env.WS_ALLOWED_ORIGINS || "http://localhost:3000,http://127.0.0.1:3000,http://192.168.100.69:3000")
   .split(",").map((s) => s.trim()).filter(Boolean);
 const WS_MAX_PAYLOAD_BYTES = parsePositiveIntEnv("WS_MAX_PAYLOAD_BYTES", 64 * 1024, 1024, 10 * 1024 * 1024);
 const WS_MAX_CONNECTIONS_TOTAL = parsePositiveIntEnv("WS_MAX_CONNECTIONS_TOTAL", 2000, 1, 100000);
