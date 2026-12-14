@@ -6,15 +6,26 @@ const DEFAULT_FAVORITES = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT"
 
 interface WatchlistStore {
   favorites: string[];
+  /** Symbols currently displayed in the Watchlist UI (used to scope WS ticker subscriptions). */
+  displayedSymbols: string[];
   isFavorite: (symbol: string) => boolean;
   toggleFavorite: (symbol: string) => void;
   addFavorite: (symbol: string) => void;
   removeFavorite: (symbol: string) => void;
+  setDisplayedSymbols: (symbols: string[]) => void;
   reset: () => void;
+}
+
+function sameSymbolList(a: string[], b: string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 export const useWatchlistStore = create<WatchlistStore>((set, get) => ({
   favorites: loadPersisted<string[]>(KEY, DEFAULT_FAVORITES),
+  displayedSymbols: [],
 
   isFavorite: (symbol) => get().favorites.includes(symbol),
 
@@ -41,6 +52,9 @@ export const useWatchlistStore = create<WatchlistStore>((set, get) => ({
       persist(KEY, favorites);
       return { favorites };
     }),
+
+  setDisplayedSymbols: (symbols) =>
+    set((s) => (sameSymbolList(s.displayedSymbols, symbols) ? {} : { displayedSymbols: symbols })),
 
   reset: () => {
     persist(KEY, DEFAULT_FAVORITES);

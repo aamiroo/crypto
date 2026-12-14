@@ -24,6 +24,7 @@ export function Watchlist({ onCollapse }: { onCollapse?: () => void }) {
   const setSymbol = useMarketStore((s) => s.setSymbol);
   const favorites = useWatchlistStore((s) => s.favorites);
   const toggleFavorite = useWatchlistStore((s) => s.toggleFavorite);
+  const setDisplayedSymbols = useWatchlistStore((s) => s.setDisplayedSymbols);
 
   const [tab, setTab] = useState<Tab>("favorites");
   const [query, setQuery] = useState("");
@@ -70,6 +71,13 @@ export function Watchlist({ onCollapse }: { onCollapse?: () => void }) {
 
   // Filter/tab changes keep the window near the top of the new list.
   useEffect(() => { scroller.current?.scrollTo(0, 0); }, [query, tab, sort, asc]);
+
+  // Publish the currently displayed watchlist symbols so WS ticker subscriptions
+  // can be scoped to what's actually needed (instead of all instruments).
+  useEffect(() => {
+    setDisplayedSymbols(rows);
+    return () => { setDisplayedSymbols([]); };
+  }, [rows, setDisplayedSymbols]);
 
   const sortBy = (k: SortKey) => {
     if (sort === k) setAsc((v) => !v);

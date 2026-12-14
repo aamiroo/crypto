@@ -121,6 +121,18 @@ export class MarketWSClient {
     this.send({ type: "unsubscribe", channels: [{ channel, symbol, interval }] });
   }
 
+  /** Drop locally tracked topics without sending an unsubscribe frame.
+   *  Used for reconciliation when the server rejects an overflow request. */
+  dropTracked(channel: ChannelSubRequest["channel"], keepSymbols: Set<string>) {
+    for (const [key, req] of this.activeSubs) {
+      if (req.channel !== channel) continue;
+      if (!keepSymbols.has(req.symbol)) {
+        this.activeSubs.delete(key);
+        this.lastSeq.delete(key);
+      }
+    }
+  }
+
   /** Send arbitrary message (e.g. select_symbol). */
   sendMessage(msg: Record<string, unknown>) {
     this.send(msg as unknown as ClientMessage);

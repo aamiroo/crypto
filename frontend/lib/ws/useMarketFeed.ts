@@ -4,6 +4,7 @@ import { useEffect, useRef, useCallback } from "react";
 import { MarketWSClient } from "@/lib/ws/client";
 import { useMarketStore, mostLiquid } from "@/lib/store/marketStore";
 import { useChartStore } from "@/lib/store/chartStore";
+import { useWatchlistStore } from "@/lib/store/watchlistStore";
 import { toast } from "@/lib/store/toastStore";
 import { loadHistoricalKlines, refreshRecentKlines } from "@/lib/api/klines";
 import type { SymbolsData } from "@/lib/types";
@@ -14,6 +15,9 @@ const GATEWAY_WS_URL =
   (typeof window !== "undefined"
     ? `${WS_SCHEME}://${window.location.hostname}:8080/ws`
     : "ws://localhost:8080/ws");
+
+// Reserve room for detail subs (orderbook, trades, kline) under the server's 200-topic cap.
+const MAX_TICKER_SUBS = 190;
 
 /**
  * Single persistent WS connection + historical kline loader.
@@ -26,11 +30,14 @@ export function useMarketFeed() {
   const symbolRef = useRef<string>("");
   const intervalRef = useRef<string>("");
   const tickerSubs = useRef<Set<string>>(new Set());
+  const requiredTickerRef = useRef<Set<string>>(new Set());
   /** Set when the socket drops, cleared by the history re-pull that follows the
    *  next connect — so a reconnect heals the gap exactly once. */
   const droppedRef = useRef(false);
   const applyEnvelope = useMarketStore((s) => s.applyEnvelope);
   const setConnected = useMarketStore((s) => s.setConnected);
+  const displayedWatchlist = useWatchlistStore((s) => s.displayedSymbols);
+  const knownSymbols = useMarketStore((s) => s.symbols);
 
   // ── Subscribe live kline for a symbol+interval ────────────────────────
   const subscribeLiveKline = useCallback((client: MarketWSClient, symbol: string, interval: string) => {
@@ -78,10 +85,9 @@ export function useMarketFeed() {
         const data = env.data as SymbolsData | undefined;
         const instruments = data?.instruments;
         if (!Array.isArray(instruments)) return;
-        // One grouped subscribe frame: a per-symbol frame for every listed pair
-        // meant hundreds of writes per connect.
-        client.subscribeBatch(instruments.map((i) => ({ channel: "ticker" as const, symbol: i.symbol })));
-        for (const i of instruments) tickerSubs.current.add(i.symbol);
+        // Ticker subscriptions are synced separately to the Watchlist's displayed
+        // symbols (+ selected symbol) so we don't exceed the server's per-connection
+        // subscription cap.
         const current = useMarketStore.getState().symbol;
         const known = instruments.some((i) => i.symbol === current);
         if (!known && !symbolRef.current && instruments.length > 0) {
@@ -95,7 +101,20 @@ export function useMarketFeed() {
         }
       } else if (env.type === "error") {
         const e = env.data as { code?: string; message?: string } | undefined;
-        if (e?.code) toast("warning", e.message || e.code);
+        if (e?.code === "TOO_MANY_SUBSCRIPTIONS") {
+          // Reconcile local state: keep only required ticker subs tracked so a
+          // rejected overflow request does not remain falsely "active" for replay.
+          const required = requiredTickerRef.current;
+          for (const s of [...tickerSubs.current]) {
+            if (!required.has(s)) {
+              tickerSubs.current.delete(s);
+            }
+          }
+          client.dropTracked("ticker", required);
+          toast("warning", e.message || e.code);
+        } else if (e?.code) {
+          toast("warning", e.message || e.code);
+        }
       }
     });
     const unsubState = client.onStateChange((connected) => {
@@ -169,5 +188,46 @@ export function useMarketFeed() {
     // Fetch historical data for new interval
     void loadHistoricalKlines(symbol, timeframe);
   }, [timeframe, symbol, subscribeLiveKline, unsubscribeLiveKline]);
+
+  // ── Sync ticker subscriptions to Watchlist + selected symbol ──
+  useEffect(() => {
+    const client = clientRef.current;
+    if (!client) return;
+
+    const known = new Set(knownSymbols);
+    const required = new Set<string>();
+
+    // Always include the selected symbol ticker (if known/valid).
+    if (symbol && (known.size === 0 || known.has(symbol))) required.add(symbol);
+
+    // Add currently displayed watchlist symbols (bounded).
+    for (const s of displayedWatchlist) {
+      if (required.size >= MAX_TICKER_SUBS) break;
+      if (known.size > 0 && !known.has(s)) continue;
+      required.add(s);
+    }
+
+    requiredTickerRef.current = required;
+
+    // Do not send ticker subs until we know the instrument universe, otherwise
+    // unknown symbols can be rejected and pollute local active-sub state.
+    if (known.size === 0) return;
+
+    for (const s of [...tickerSubs.current]) {
+      if (!required.has(s)) {
+        client.unsubscribe("ticker", s);
+        tickerSubs.current.delete(s);
+      }
+    }
+
+    const toAdd: { channel: "ticker"; symbol: string }[] = [];
+    for (const s of required) {
+      if (!tickerSubs.current.has(s)) {
+        toAdd.push({ channel: "ticker", symbol: s });
+        tickerSubs.current.add(s);
+      }
+    }
+    if (toAdd.length) client.subscribeBatch(toAdd);
+  }, [displayedWatchlist, symbol, knownSymbols]);
 }
 
