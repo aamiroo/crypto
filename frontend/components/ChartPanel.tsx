@@ -187,7 +187,7 @@ export function ChartPanel({ symbol }: { symbol: string }) {
     paneRef.current = new Map();
     mainRef.current = cs as unknown as ISeriesApi<SeriesType>;
     primRef.current = primitive;
-    themeApplied.current = theme;
+    themeApplied.current = document.documentElement.getAttribute("data-theme") === theme ? theme : null;
     // The previous chart instance is gone — force a full re-push of data.
     lastRef.current = EMPTY_KLINES;
     staleViewRef.current = false;
@@ -234,23 +234,34 @@ export function ChartPanel({ symbol }: { symbol: string }) {
   // ── Theme: recolour in place so zoom/scroll never resets ─────────────
   useEffect(() => {
     const ch = chRef.current;
-    if (!ch || themeApplied.current === theme) return;
-    themeApplied.current = theme;
-    const c = chartPalette(theme);
-    ch.applyOptions({
-      layout: { background: { type: ColorType.Solid, color: c.bg }, textColor: c.text },
-      grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
-      crosshair: { vertLine: { color: c.crosshair, labelBackgroundColor: c.labelBg }, horzLine: { color: c.crosshair, labelBackgroundColor: c.labelBg } },
-      rightPriceScale: { borderColor: c.border },
-      timeScale: { borderColor: c.border },
-    });
-    csRef.current?.applyOptions({ upColor: c.up, downColor: c.down, wickUpColor: c.up, wickDownColor: c.down });
-    altRef.current.line?.applyOptions({ color: c.up });
-    altRef.current.area?.applyOptions({ lineColor: c.up, topColor: withAlpha(c.up, 0.3), bottomColor: withAlpha(c.up, 0.05) });
-    primRef.current?.invalidate();
-    // Volume bar colours are baked into the data, so re-push them.
-    lastRef.current = EMPTY_KLINES;
-    setChartEpoch((e) => e + 1);
+    if (!ch) return;
+
+    const apply = () => {
+      const currentDomTheme = document.documentElement.getAttribute("data-theme");
+      if (currentDomTheme !== theme) return;
+      if (themeApplied.current === theme) return;
+      themeApplied.current = theme;
+      const c = chartPalette(theme);
+      ch.applyOptions({
+        layout: { background: { type: ColorType.Solid, color: c.bg }, textColor: c.text },
+        grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
+        crosshair: { vertLine: { color: c.crosshair, labelBackgroundColor: c.labelBg }, horzLine: { color: c.crosshair, labelBackgroundColor: c.labelBg } },
+        rightPriceScale: { borderColor: c.border },
+        timeScale: { borderColor: c.border },
+      });
+      csRef.current?.applyOptions({ upColor: c.up, downColor: c.down, wickUpColor: c.up, wickDownColor: c.down });
+      altRef.current.line?.applyOptions({ color: c.up });
+      altRef.current.area?.applyOptions({ lineColor: c.up, topColor: withAlpha(c.up, 0.3), bottomColor: withAlpha(c.up, 0.05) });
+      primRef.current?.invalidate();
+      // Volume bar colours are baked into the data, so re-push them.
+      lastRef.current = EMPTY_KLINES;
+      setChartEpoch((e) => e + 1);
+    };
+
+    apply();
+    const obs = new MutationObserver(() => apply());
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => obs.disconnect();
   }, [theme]);
 
   // ── Price format from the venue's tick size ──────────────────────────

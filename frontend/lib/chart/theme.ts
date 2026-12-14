@@ -101,10 +101,11 @@ let cache: { key: string; palette: ChartPalette } | null = null;
  * `getComputedStyle` on the whole document.
  */
 export function chartPalette(theme: string): ChartPalette {
-  if (cache?.key === theme) return cache.palette;
-  const el = document.documentElement;
-  const palette = typeof getComputedStyle === "function" ? readVars(el) : FALLBACK;
-  cache = { key: theme, palette };
+  const domTheme = typeof document !== "undefined" ? document.documentElement.getAttribute("data-theme") : null;
+  const key = `${theme}:${domTheme ?? ""}`;
+  if (cache?.key === key) return cache.palette;
+  const palette = typeof getComputedStyle === "function" ? readVars(document.documentElement) : FALLBACK;
+  cache = { key, palette };
   return palette;
 }
 
