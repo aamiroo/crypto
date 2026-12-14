@@ -49,6 +49,49 @@ const CHANNELS = ["orderbook", "trades", "kline", "ticker"];
 const SYMBOL_RE = /^[A-Z0-9]{3,20}$/;
 const MAX_KLINES = 1000;
 
+// --- Security / connection-management configuration (env-driven, validated) ---
+function parsePositiveIntEnv(name, def, min = 1, max = Number.MAX_SAFE_INTEGER) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return def;
+  const n = Number.parseInt(String(raw), 10);
+  if (!Number.isFinite(n) || n < min || n > max) return def;
+  return n;
+}
+const WS_ALLOWED_ORIGINS = (process.env.WS_ALLOWED_ORIGINS || "http://localhost:3000,http://127.0.0.1:3000")
+  .split(",").map((s) => s.trim()).filter(Boolean);
+const WS_MAX_PAYLOAD_BYTES = parsePositiveIntEnv("WS_MAX_PAYLOAD_BYTES", 64 * 1024, 1024, 10 * 1024 * 1024);
+const WS_MAX_CONNECTIONS_TOTAL = parsePositiveIntEnv("WS_MAX_CONNECTIONS_TOTAL", 2000, 1, 100000);
+const WS_MAX_CONNECTIONS_PER_IP = parsePositiveIntEnv("WS_MAX_CONNECTIONS_PER_IP", 50, 1, 10000);
+const WS_MAX_SUBSCRIPTIONS_PER_CONNECTION = parsePositiveIntEnv("WS_MAX_SUBSCRIPTIONS_PER_CONNECTION", 200, 1, 5000);
+const WS_MAX_MESSAGES_PER_MINUTE = parsePositiveIntEnv("WS_MAX_MESSAGES_PER_MINUTE", 120, 10, 60000);
+
+const WS_ALLOW_NO_ORIGIN = process.env.WS_ALLOW_NO_ORIGIN === "1" || process.env.WS_ALLOW_NO_ORIGIN === "true";
+
+function isOriginAllowed(origin) {
+  if (!origin || typeof origin !== "string") {
+    // Allow missing Origin only when explicitly enabled (e.g., for local/test clients)
+    return WS_ALLOW_NO_ORIGIN;
+  }
+  // Reject obviously malformed/odd forms early
+  if (origin.length > 2048) return false;
+  try {
+    const u = new URL(origin);
+    // Only allow http/https origins (browser). No file:, data:, ws:, null tricks in a safe way.
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    // Strict: reject any origin with credentials, path, query, or fragment
+    if (u.username || u.password) return false;
+    if (u.search || u.hash) return false;
+    // Pathname must be empty or "/" for a valid origin
+    if (u.pathname && u.pathname !== "/") return false;
+    const normalized = u.origin; // scheme://host[:port]
+    // u.origin can be "null" for some cases; reject that
+    if (normalized === "null") return false;
+    return WS_ALLOWED_ORIGINS.includes(normalized);
+  } catch {
+    return false;
+  }
+}
+
 // App interval → Bybit v5 kline interval
 const APP_TO_BYBIT = {
   "1m": "1", "3m": "3", "5m": "5", "15m": "15", "30m": "30",
@@ -140,6 +183,11 @@ function parseSymbol(raw) {
 function parseInterval(raw) {
   const iv = String(raw ?? "").trim().toLowerCase();
   return INTERVALS.includes(iv) ? iv : null;
+}
+
+/** Same topic key format as Hub.topicKey: channel:symbol[:interval]. */
+function topicKey(channel, symbol, interval) {
+  return interval ? `${channel}:${symbol}:${interval}` : `${channel}:${symbol}`;
 }
 
 /** Candle count clamped to [1, MAX_KLINES]; null when it is not a number. */
@@ -878,10 +926,65 @@ export function createGateway(instruments, venues, logger, collector, klines, cr
   });
 
   /* ── WebSocket ───────────────────────────────────────────────── */
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD_BYTES });
+  const wsConnsByIp = new Map(); // ip -> count
+  let wsTotalConns = 0;
+
+  function getClientIp(req) {
+    try {
+      return req.socket?.remoteAddress || "unknown";
+    } catch {
+      return "unknown";
+    }
+  }
+
   server.on("upgrade", (req, socket, head) => {
-    if (new URL(req.url, "http://localhost").pathname !== WS_PATH) { socket.destroy(); return; }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+    let incremented = false;
+    let incIp = "unknown";
+    try {
+      const u = new URL(req.url, "http://localhost");
+      if (u.pathname !== WS_PATH) { socket.destroy(); return; }
+      // Origin validation (browser clients must send Origin)
+      const origin = req.headers.origin;
+      if (!isOriginAllowed(origin)) {
+        logger.warn("ws upgrade rejected: origin", { origin: origin ? String(origin).slice(0, 120) : "(missing)" });
+        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      const ip = getClientIp(req);
+      incIp = ip;
+      const ipCount = wsConnsByIp.get(ip) || 0;
+      if (wsTotalConns >= WS_MAX_CONNECTIONS_TOTAL) {
+        logger.warn("ws upgrade rejected: total connections limit", { ip, total: wsTotalConns });
+        socket.write("HTTP/1.1 503 Service Unavailable\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      if (ipCount >= WS_MAX_CONNECTIONS_PER_IP) {
+        logger.warn("ws upgrade rejected: per-ip connections limit", { ip, count: ipCount });
+        socket.write("HTTP/1.1 429 Too Many Requests\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      wsConnsByIp.set(ip, ipCount + 1);
+      wsTotalConns += 1;
+      incremented = true;
+      socket.__wsClientIp = ip;
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        ws.__wsClientIp = ip;
+        wss.emit("connection", ws, req);
+      });
+    } catch (err) {
+      if (incremented) {
+        const cur = wsConnsByIp.get(incIp) || 0;
+        if (cur <= 1) wsConnsByIp.delete(incIp);
+        else wsConnsByIp.set(incIp, cur - 1);
+        if (wsTotalConns > 0) wsTotalConns -= 1;
+      }
+      try { logger.warn("ws upgrade error", { err: err && err.message ? err.message : "unknown" }); } catch {}
+      try { socket.destroy(); } catch {}
+    }
   });
 
   const clientSym = new Map();                 // client -> selected symbol
@@ -960,6 +1063,7 @@ export function createGateway(instruments, venues, logger, collector, klines, cr
   }
 
   wss.on("connection", (ws) => {
+    const ip = ws.__wsClientIp || "unknown";
     const client = {
       ws,
       send: (env) => {
@@ -967,29 +1071,67 @@ export function createGateway(instruments, venues, logger, collector, klines, cr
         try { ws.send(JSON.stringify(env)); return true; } catch { return false; }
       },
     };
+    // Per-connection state for limits
+    const msgTimes = [];
+    const clientTopicSubs = new Set();
+    function allowMessage() {
+      const now = Date.now();
+      // prune entries older than 60s
+      while (msgTimes.length && now - msgTimes[0] > 60000) msgTimes.shift();
+      if (msgTimes.length >= WS_MAX_MESSAGES_PER_MINUTE) return false;
+      msgTimes.push(now);
+      return true;
+    }
     hub.register(client);
-    logger.info("ws connected");
-    client.send({
-      type: "symbols", ts: Date.now(),
-      data: { venue: venues[0], instruments: instruments.list() },
-    });
+    logger.info("ws connected", { ip });
+    try {
+      client.send({
+        type: "symbols", ts: Date.now(),
+        data: { venue: venues[0], instruments: instruments.list() },
+      });
+    } catch {}
 
+    let released = false;
     const release = () => {
+      if (released) return;
+      released = true;
       const hadSym = clientSym.delete(client);
       const hadKline = clientKline.delete(client);
       hub.unregister(client);
       if (hadSym || hadKline) syncDetail();
+      // decrement connection counters
+      const cur = wsConnsByIp.get(ip) || 0;
+      if (cur <= 1) wsConnsByIp.delete(ip);
+      else wsConnsByIp.set(ip, cur - 1);
+      if (wsTotalConns > 0) wsTotalConns -= 1;
     };
 
+    ws.on("close", () => { release(); logger.info("ws disconnected", { ip }); });
+    ws.on("error", (err) => { logger.warn("ws error", { ip, err: err && err.message ? err.message : "unknown" }); release(); });
+
     ws.on("message", (raw) => {
+      if (!allowMessage()) {
+        try { sendError(client, "RATE_LIMITED", "too many messages"); } catch {}
+        try { ws.close(1008, "rate_limited"); } catch {}
+        return;
+      }
       let msg;
-      try { msg = JSON.parse(raw.toString()); } catch { sendError(client, "BAD_JSON", "invalid"); return; }
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        sendError(client, "BAD_JSON", "invalid");
+        return;
+      }
+      // Basic shape validation
+      if (!msg || typeof msg !== "object") { sendError(client, "BAD_REQUEST", "invalid message"); return; }
       if (msg.type === "ping") {
         client.send({ type: "pong", ts: Date.now() });
-      } else if (msg.type === "subscribe" && Array.isArray(msg.channels)) {
+      } else if (msg.type === "subscribe") {
+        if (!Array.isArray(msg.channels)) { sendError(client, "BAD_REQUEST", "channels must be an array"); return; }
+        if (msg.channels.length > 200) { sendError(client, "BAD_REQUEST", "too many channels in one message"); return; }
         for (const ch of msg.channels) {
-          if (!ch?.channel || !ch?.symbol) { sendError(client, "BAD_REQUEST", "channel and symbol required"); continue; }
-          if (!CHANNELS.includes(ch.channel)) { sendError(client, "BAD_CHANNEL", `unknown channel: ${ch.channel}`); continue; }
+          if (!ch || typeof ch !== "object" || !ch.channel || !ch.symbol) { sendError(client, "BAD_REQUEST", "channel and symbol required"); continue; }
+          if (typeof ch.channel !== "string" || !CHANNELS.includes(ch.channel)) { sendError(client, "BAD_CHANNEL", `unknown channel: ${String(ch.channel).slice(0, 32)}`); continue; }
           const sym = parseSymbol(ch.symbol);
           if (!sym) { rejectSymbol(client, ch.symbol); continue; }
           if (!instruments.usable(sym)) { askInstruments(sym); rejectSymbol(client, sym); continue; }
@@ -998,7 +1140,17 @@ export function createGateway(instruments, venues, logger, collector, klines, cr
             iv = parseInterval(ch.interval);
             if (!iv) { sendError(client, "BAD_INTERVAL", `unknown interval: ${String(ch.interval ?? "").slice(0, 16)}`); continue; }
           }
+          const t = topicKey(ch.channel, sym, iv);
+          if (clientTopicSubs.has(t)) {
+            // duplicate subscription: do not consume an extra slot
+            continue;
+          }
+          if (clientTopicSubs.size >= WS_MAX_SUBSCRIPTIONS_PER_CONNECTION) {
+            sendError(client, "TOO_MANY_SUBSCRIPTIONS", "subscription limit reached");
+            break;
+          }
           hub.subscribe(client, ch.channel, sym, iv);
+          clientTopicSubs.add(t);
           if (iv) {
             let m = clientKline.get(client);
             if (!m) { m = new Map(); clientKline.set(client, m); }
@@ -1006,36 +1158,43 @@ export function createGateway(instruments, venues, logger, collector, klines, cr
           }
         }
         syncDetail();
-      } else if (msg.type === "unsubscribe" && Array.isArray(msg.channels)) {
+      } else if (msg.type === "unsubscribe") {
+        if (!Array.isArray(msg.channels)) { sendError(client, "BAD_REQUEST", "channels must be an array"); return; }
         for (const ch of msg.channels) {
-          if (!ch?.channel || !ch?.symbol) continue;
+          if (!ch || typeof ch !== "object" || !ch.channel || !ch.symbol) continue;
+          if (typeof ch.channel !== "string" || !CHANNELS.includes(ch.channel)) continue;
           const sym = parseSymbol(ch.symbol);
           if (!sym) continue;
           let iv;
           if (ch.channel === "kline") {
             iv = parseInterval(ch.interval);
             if (!iv) { sendError(client, "BAD_INTERVAL", `unknown interval: ${String(ch.interval ?? "").slice(0, 16)}`); continue; }
-            clientKline.get(client)?.delete(klineKey(sym, iv));
           }
+          const t = topicKey(ch.channel, sym, iv);
+          if (!clientTopicSubs.has(t)) {
+            // unsubscribing a nonexistent subscription must not change the count
+            if (iv) clientKline.get(client)?.delete(klineKey(sym, iv));
+            continue;
+          }
+          clientTopicSubs.delete(t);
+          if (iv) clientKline.get(client)?.delete(klineKey(sym, iv));
           hub.unsubscribe(client, ch.channel, sym, iv);
         }
         syncDetail();
-      } else if (msg.type === "select_symbol" && msg.symbol) {
+      } else if (msg.type === "select_symbol") {
+        if (!msg.symbol || typeof msg.symbol !== "string") { sendError(client, "BAD_REQUEST", "invalid symbol"); return; }
         const sym = parseSymbol(msg.symbol);
         if (!sym) { sendError(client, "BAD_REQUEST", "invalid symbol"); return; }
         if (!instruments.usable(sym)) { askInstruments(sym); rejectSymbol(client, sym); return; }
         if (clientSym.get(client) === sym) return;
         clientSym.set(client, sym);
         syncDetail();
-      } else if (msg.type) {
+      } else if (msg.type && typeof msg.type === "string") {
         sendError(client, "BAD_REQUEST", `unknown message type: ${String(msg.type).slice(0, 32)}`);
+      } else {
+        sendError(client, "BAD_REQUEST", "missing or invalid type");
       }
     });
-
-    ws.on("close", () => { release(); logger.info("ws disconnected"); });
-    // An error is always followed by close, but release eagerly so a client
-    // that never fires close cannot pin its symbol subscriptions forever.
-    ws.on("error", (err) => { logger.warn("ws error", { err: err.message }); release(); });
   });
 
   /** Everything background-ish that could still hold a socket or the lane:

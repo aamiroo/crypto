@@ -476,3 +476,23 @@ test("ws: kline unsubscribe requires a valid interval, otherwise the topic stays
     assert.equal(g.hubTopics(), 0);
   } finally { s.ws.close(); await g.close(); }
 });
+
+test("ws: duplicate subscribe does not break and unsubscribe nonexistent is safe", async () => {
+  const g = await startGateway();
+  const s = await openSocket(g.base);
+  try {
+    // duplicate subscribe
+    s.ws.send(JSON.stringify({ type: "subscribe", channels: [{ channel: "ticker", symbol: "BTCUSDT" }] }));
+    s.ws.send(JSON.stringify({ type: "subscribe", channels: [{ channel: "ticker", symbol: "BTCUSDT" }] }));
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(g.hubTopics(), 1);
+    // unsubscribe nonexistent (different symbol) should not crash and should not remove existing
+    s.ws.send(JSON.stringify({ type: "unsubscribe", channels: [{ channel: "ticker", symbol: "ETHUSDT" }] }));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(g.hubTopics(), 1);
+    // cleanup
+    s.ws.send(JSON.stringify({ type: "unsubscribe", channels: [{ channel: "ticker", symbol: "BTCUSDT" }] }));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(g.hubTopics(), 0);
+  } finally { s.ws.close(); await g.close(); }
+});
